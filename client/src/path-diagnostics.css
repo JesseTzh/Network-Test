@@ -1,0 +1,14 @@
+.path-trace {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #e8edf2;
+}
+
+.path-trace > b {
+  color: #08746a;
+}
+
+.path-trace p {
+  font-size: 11px;
+  margin: 5px 0;
+}

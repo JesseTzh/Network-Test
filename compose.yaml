@@ -1,0 +1,17 @@
+services:
+  network-monitor:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      DNS_SERVER: ${DNS_SERVER:-211.137.191.26}
+      TARGET_DOMAIN: ${TARGET_DOMAIN:-baidu.com}
+      CURL_URL: ${CURL_URL:-}
+      INTERVAL_SECONDS: ${INTERVAL_SECONDS:-2}
+      TIMEOUT_SECONDS: ${TIMEOUT_SECONDS:-5}
+    volumes:
+      - monitor-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  monitor-data:

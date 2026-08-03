@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-server/
+
+# Local runtime data
+data/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Logs and local caches
+*.log
+.npm/
+.cache/
+
+# OS and editor files
+.DS_Store
+.idea/
+.vscode/
+
+# Coverage and test output
+coverage/
+
