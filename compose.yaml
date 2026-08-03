@@ -1,17 +1,14 @@
 services:
   network-monitor:
-    build: .
+    image: jessetzh/network-test:latest
     ports:
       - "3000:3000"
     environment:
       DNS_SERVER: ${DNS_SERVER:-211.137.191.26}
       TARGET_DOMAIN: ${TARGET_DOMAIN:-baidu.com}
-      CURL_URL: ${CURL_URL:-}
+      CURL_URL: ${CURL_URL:-baidu.com}
       INTERVAL_SECONDS: ${INTERVAL_SECONDS:-2}
       TIMEOUT_SECONDS: ${TIMEOUT_SECONDS:-5}
     volumes:
-      - monitor-data:/app/data
+      - ./data:/app/data
     restart: unless-stopped
-
-volumes:
-  monitor-data:
