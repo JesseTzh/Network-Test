@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process';
-import { resolve4 } from 'node:dns/promises';
+import { Resolver } from 'node:dns/promises';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import { promisify } from 'node:util';
 import { config } from './config.js';
@@ -35,7 +37,9 @@ async function pathDiagnostic(
   lastDiagnosticAt.set(checkType, Date.now());
   let ipv4Target: string;
   try {
-    ipv4Target = isIP(target) === 4 ? target : (await resolve4(target))[0] ?? '';
+    const resolver = new Resolver();
+    resolver.setServers([config.dnsServer]);
+    ipv4Target = isIP(target) === 4 ? target : (await resolver.resolve4(target))[0] ?? '';
     if (!ipv4Target) throw new Error('No IPv4 address returned');
   } catch (error) {
     return {
@@ -84,46 +88,51 @@ function result(checkType: CheckResult['checkType'], success: boolean, latencyMs
 }
 
 export async function dns4Check(): Promise<CheckResult> {
-  const args = [
-    `@${config.dnsServer}`, config.domain, 'A', '+tries=1', `+time=${Math.ceil(config.timeoutSeconds)}`,
-    '+noall', '+comments', '+answer', '+stats',
-  ];
+  const args = ['resolve4', config.domain, `server=${config.dnsServer}`];
   const startedAt = Date.now();
+  const resolver = new Resolver();
+  resolver.setServers([config.dnsServer]);
   try {
-    const { stdout } = await execFileAsync('dig', args, { timeout: config.timeoutSeconds * 1_000 + 1_000, maxBuffer: 64 * 1024 });
-    const status = stdout.match(/status: ([A-Z]+)/)?.[1];
-    const latencyMs = Number(stdout.match(/Query time: (\d+) msec/)?.[1]);
-    const answers = stdout.split('\n').filter((line) => !line.startsWith(';') && /\sA\s/.test(line))
-      .map((line) => line.trim().split(/\s+/).at(-1)).join(', ');
-    if (status === 'NOERROR') return result('dns4', true, Number.isFinite(latencyMs) ? latencyMs : null, answers || 'NOERROR');
-    const trace: ErrorTrace = {
-      command: commandLine('dig', args), target: `${config.dnsServer} -> ${config.domain}`,
-      durationMs: Date.now() - startedAt, exitCode: 0, stdout: clip(stdout), stderr: '', systemError: '',
-      pathDiagnostic: await pathDiagnostic('dns4', config.dnsServer, 'dns', 53),
-    };
-    return result('dns4', false, Number.isFinite(latencyMs) ? latencyMs : null, `DNS status: ${status ?? 'no response'}`, trace);
+    const addresses = await Promise.race([
+      resolver.resolve4(config.domain),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('DNS timeout')), config.timeoutSeconds * 1_000)),
+    ]);
+    return result('dns4', true, Date.now() - startedAt, addresses.join(', ') || 'NOERROR');
   } catch (error) {
-    return failure('dns4', 'dig', args, `${config.dnsServer} -> ${config.domain}`, startedAt, error, 'dns', 53, config.dnsServer);
+    return failure('dns4', 'node:dns', args, `${config.dnsServer} -> ${config.domain}`, startedAt, error, 'dns', 53, config.dnsServer);
   }
 }
 
+function httpCheck(urlString: string, timeoutMs: number): Promise<{ status: number; latencyMs: number; remoteIp: string }> {
+  const url = new URL(urlString);
+  const requestFn = url.protocol === 'https:' ? httpsRequest : httpRequest;
+  return new Promise((resolve, reject) => {
+    const startedAt = Date.now();
+    const request = requestFn(url, {
+      family: 4,
+      method: 'GET',
+      rejectUnauthorized: false,
+      timeout: timeoutMs,
+      headers: { 'User-Agent': 'network-monitor/1.0' },
+    }, (response) => {
+      response.resume();
+      response.once('end', () => resolve({ status: response.statusCode ?? 0, latencyMs: Date.now() - startedAt, remoteIp: request.socket?.remoteAddress ?? '' }));
+    });
+    request.once('timeout', () => request.destroy(new Error(`HTTP timeout after ${timeoutMs}ms`)));
+    request.once('error', reject);
+    request.end();
+  });
+}
+
 export async function curl4Check(): Promise<CheckResult> {
-  const marker = '__METRICS__';
-  const args = [
-    '-4', '--silent', '--show-error', '--location', '--output', '/dev/null',
-    '--connect-timeout', String(config.timeoutSeconds), '--max-time', String(config.timeoutSeconds),
-    '--write-out', `${marker}%{http_code}|%{time_total}|%{remote_ip}`, config.curlUrl,
-  ];
+  const args = ['GET', '--ipv4', '--insecure', config.curlUrl];
   const startedAt = Date.now();
   try {
-    const { stdout } = await execFileAsync('curl', args, { timeout: config.timeoutSeconds * 1_000 + 1_000, maxBuffer: 64 * 1024 });
-    const metrics = stdout.slice(stdout.lastIndexOf(marker) + marker.length).trim();
-    const [status, seconds, remoteIp] = metrics.split('|');
-    const latencyMs = Number(seconds) * 1_000;
-    return result('curl4', true, Number.isFinite(latencyMs) ? latencyMs : null, `HTTP ${status || 'unknown'}, remote ${remoteIp || 'unknown'}`);
+    const response = await httpCheck(config.curlUrl, config.timeoutSeconds * 1_000);
+    return result('curl4', response.status >= 200 && response.status < 500, response.latencyMs, `HTTP ${response.status || 'unknown'}, remote ${response.remoteIp || 'unknown'}`);
   } catch (error) {
     const url = new URL(config.curlUrl);
-    return failure('curl4', 'curl', args, config.curlUrl, startedAt, error, 'tcp', Number(url.port) || (url.protocol === 'https:' ? 443 : 80), url.hostname);
+    return failure('curl4', 'node:http', args, config.curlUrl, startedAt, error, 'tcp', Number(url.port) || (url.protocol === 'https:' ? 443 : 80), url.hostname);
   }
 }
 

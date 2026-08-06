@@ -6,7 +6,7 @@ services:
     environment:
       DNS_SERVER: ${DNS_SERVER:-211.137.191.26}
       TARGET_DOMAIN: ${TARGET_DOMAIN:-baidu.com}
-      CURL_URL: ${CURL_URL:-baidu.com}
+      CURL_URL: ${CURL_URL:-https://baidu.com/}
       INTERVAL_SECONDS: ${INTERVAL_SECONDS:-2}
       TIMEOUT_SECONDS: ${TIMEOUT_SECONDS:-5}
     volumes:

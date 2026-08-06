@@ -140,7 +140,7 @@ dns_check() {
 curl_check() {
   local family metrics exit_code
   family="$1"
-  metrics="$(curl -"$family" --silent --show-error --location --output /dev/null \
+  metrics="$(curl -"$family" --insecure --silent --show-error --location --output /dev/null \
     --connect-timeout "$TIMEOUT" --max-time "$TIMEOUT" \
     --write-out 'code=%{http_code} connect=%{time_connect}s total=%{time_total}s remote=%{remote_ip}' \
     "$CURL_URL" 2>&1)"
